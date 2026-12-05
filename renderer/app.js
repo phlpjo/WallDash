@@ -295,7 +295,8 @@ async function pollSonos() {
 }
 const roomName = (u) => S.rooms.find((r) => r.uuid === u)?.name || '';
 // Live-Ton (YouTube/SoundCloud → Sonos): Sonos „spielt“ weiter, auch wenn das Video pausiert → dann zählt das Video
-const isPlaying = (u) => { const s = S.status[u]; return s?.state === 'PLAYING' && !(s.live && S.livePaused); };
+// TV-Ton zählt nicht als Musik: kein Einfluss auf Play/Pause, Schoner, Standby-Tasten
+const isPlaying = (u) => { const s = S.status[u]; return s?.state === 'PLAYING' && !s.tv && !(s.live && S.livePaused); };
 const liveSrcWv = () => (LP.active && LP.mode === 'web' ? LP.players[LP.cur] : S.link?.live ? S.link.wv : null);
 function onWebPauseState(wv, playing) {
   if (playing) { if (wv === liveSrcWv() && S.livePaused) { S.livePaused = false; render(); renderSbctl(); } return; }
@@ -1306,7 +1307,7 @@ function openSource() {
 }
 
 // Startseite: ein Regler für alle aktiven Lautsprecher, prozentual
-function activeRooms() { const a = S.rooms.filter((r) => isPlaying(r.uuid)); return a.length ? a : S.rooms; }
+function activeRooms() { const a = S.rooms.filter((r) => isPlaying(r.uuid) || (S.status[r.uuid]?.tv && S.status[r.uuid]?.state === 'PLAYING')); return a.length ? a : S.rooms; }
 function masterVal() { return Math.max(0, ...activeRooms().map((r) => S.status[r.uuid]?.volume || 0)); }
 function bindMaster(inp) {
   if (!inp) return;
@@ -2512,7 +2513,7 @@ function nextImg() {
 function updateSaverInfo() {
   if (!S.saver) return;
   const wx = weatherNow();
-  const pl = S.rooms.map((r) => S.status[r.uuid]).find((x) => x && x.state === 'PLAYING');
+  const pl = S.rooms.map((r) => S.status[r.uuid]).find((x) => x && x.state === 'PLAYING' && !x.tv);
   const t = (S.st.timers || [])[0];
   $('#saver .sv-info').innerHTML = `<div class="t" data-clock>${fmtTime()}</div><div class="d" data-date>${fmtDate()}</div>
     <div class="ln">${wx ? `<span class="row" style="gap:8px">${ICON(wx.ic, 24)} ${wx.t}° · ${wx.tx}</span>` : ''}</div>
@@ -2652,7 +2653,7 @@ function updateIdle() {
   if (!S.idle) return;
   const wx = weatherNow();
   const d = S.weather?.daily;
-  const pl = S.rooms.map((r) => S.status[r.uuid] && { ...S.status[r.uuid], room: r.name }).find((s) => s && s.state === 'PLAYING');
+  const pl = S.rooms.map((r) => S.status[r.uuid] && { ...S.status[r.uuid], room: r.name }).find((s) => s && s.state === 'PLAYING' && !s.tv);
   const plArt = pl?.art && S.art.get(pl.art);
   const evs = S.events.filter((e) => e.end > Date.now() && dayStart(e.start) <= dayStart(Date.now()) + 86400000).slice(0, 3);
   const ts = (S.st.timers || []).slice(0, 2);
