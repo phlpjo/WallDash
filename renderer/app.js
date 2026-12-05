@@ -294,7 +294,18 @@ async function pollSonos() {
   if (changed) { if (['home', 'musik'].includes(S.tab)) render(); updateIdle(); coverSync(); if (S.idle) { saverTick(); renderCover(); updateSaverInfo(); } }
 }
 const roomName = (u) => S.rooms.find((r) => r.uuid === u)?.name || '';
-const isPlaying = (u) => S.status[u]?.state === 'PLAYING';
+// Live-Ton (YouTube/SoundCloud → Sonos): Sonos „spielt“ weiter, auch wenn das Video pausiert → dann zählt das Video
+const isPlaying = (u) => { const s = S.status[u]; return s?.state === 'PLAYING' && !(s.live && S.livePaused); };
+const liveSrcWv = () => (LP.active && LP.mode === 'web' ? LP.players[LP.cur] : S.link?.live ? S.link.wv : null);
+function onWebPauseState(wv, playing) {
+  if (playing) { if (wv === liveSrcWv() && S.livePaused) { S.livePaused = false; render(); renderSbctl(); } return; }
+  // kurz warten: beim Titelwechsel pausiert das alte Video, bevor das neue startet
+  setTimeout(async () => {
+    const src = liveSrcWv(); if (!src || src !== wv) return;
+    let st = null; try { st = await src.executeJavaScript('window.__wdState && window.__wdState()'); } catch (_) {}
+    if (st && !st.p && !st.ended && !S.livePaused) { S.livePaused = true; render(); renderSbctl(); if (S.idle) saverTick(); }
+  }, 900);
+}
 const isCoord = (u) => { const r = S.rooms.find((x) => x.uuid === u); return r && r.coordinator === r.uuid; };
 // Weiter/Zurück, wenn YouTube/SoundCloud live an Sonos geht → im Browserfenster springen
 function webSkip(wv, dir) {
@@ -313,7 +324,13 @@ function webSkip(wv, dir) {
 }
 async function sonos(ch, ...a) {
   if (ch === 'sonos:transport') { if (a[1] === 'pause') S.userPause = Date.now(); else if (a[1] === 'play') S.userPause = 0; }
-  if (ch === 'sonos:transport' && lpTransport(a[1])) { setTimeout(pollSonos, 600); return; }
+  if (ch === 'sonos:transport' && lpTransport(a[1])) { if (a[1] === 'play') S.livePaused = false; setTimeout(pollSonos, 600); return; }
+  if (ch === 'sonos:transport' && S.link?.live && S.link.wv && a[1] === 'play' && S.livePaused) {
+    S.livePaused = false;
+    S.link.wv.executeJavaScript(`(() => { const m = [...document.querySelectorAll('video,audio')].find((x) => x.paused && x.currentTime > 0) || document.querySelector('video,audio'); if (m) m.play(); else document.querySelector('.playControl:not(.playing)')?.click(); })()`).catch(() => {});
+    if (S.status[a[0]]?.state !== 'PLAYING') call(ch, ...a).catch(() => {});
+    setTimeout(pollSonos, 600); render(); return;
+  }
   if (ch === 'sonos:transport' && S.link?.live && S.link.wv && ['next', 'prev'].includes(a[1])) { webSkip(S.link.wv, a[1]); setTimeout(pollSonos, 1500); return; }
   try { await call(ch, ...a); setTimeout(pollSonos, 400); }
   catch (e) {
@@ -636,7 +653,7 @@ function openQuick(q) {
     };
     wv.addEventListener('did-navigate', nav); wv.addEventListener('did-navigate-in-page', nav);
     wv.addEventListener('console-message', (e) => { if (S.link && S.link.wv === wv) onVideoEvent(e.message); });
-    wv.addEventListener('ipc-message', (e) => { if (e.channel === 'wd:playing') onWebPlaying(wv); });
+    wv.addEventListener('ipc-message', (e) => { if (e.channel === 'wd:playing') { onWebPauseState(wv, true); onWebPlaying(wv); } else if (e.channel === 'wd:paused') onWebPauseState(wv, false); });
     wv.addEventListener('dom-ready', () => { if (S.link && S.link.wv === wv) { wv.setAudioMuted(true); wv.executeJavaScript(SYNC_JS).catch(() => {}); } });
     S.browserUrl = start;
     // höchstens 3 Seiten offen halten (Speicher)
@@ -815,6 +832,7 @@ function lpPlayers() {
     wv.setAttribute('src', 'about:blank');
     wv.__ready = new Promise((res) => wv.addEventListener('dom-ready', res, { once: true }));
     wv.addEventListener('dom-ready', () => { try { wv.setAudioMuted(true); } catch (_) {} });
+    wv.addEventListener('ipc-message', (e) => { if (e.channel === 'wd:playing' || e.channel === 'wd:paused') onWebPauseState(wv, e.channel === 'wd:playing'); });
     $('#lpholder').appendChild(wv);
     LP.players.push(wv);
   }
@@ -895,6 +913,7 @@ async function lpTick() {
 }
 const curPosRaw = (st) => (st.pos || 0) + (st.state === 'PLAYING' ? (Date.now() - (st.posAt || Date.now())) / 1000 : 0);
 function lpStart(items, start) {
+  S.livePaused = false;
   lpPlayers();
   if (S.link?.live) { const w = S.link.wv; stopSync(false); pauseWv(w); }
   pauseOthers(null);
@@ -946,7 +965,7 @@ async function sendToSonos() {
   if (!wv || S.link?.live) return;
   if (LP.active) lpStop(false);
   pauseOthers(wv);
-  S.link = { url: S.browserUrl, room, wv, live: true, file: null };
+  S.link = { url: S.browserUrl, room, wv, live: true, file: null }; S.livePaused = false;
   updateSonosBtn();
   try {
     // falls gerade nichts spielt: Wiedergabe anstoßen

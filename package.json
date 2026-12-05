@@ -1,7 +1,7 @@
 {
   "name": "wanddash",
   "productName": "WandDash",
-  "version": "2.10.1",
+  "version": "2.10.2",
   "description": "Wand-Dashboard für Surface: WLED, Sonos, Szenen, Timer, Einkauf, Wecker, Wetter, Kalender",
   "main": "main.js",
   "author": "Philip Decker",

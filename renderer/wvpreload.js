@@ -22,6 +22,7 @@ webFrame.executeJavaScript(`(() => {
   HTMLMediaElement.prototype.play = function () { attach(this); st.last = this; return play.apply(this, arguments); };
   // „spielt“-Meldung (auch bei Autoplay)
   document.addEventListener('play', (e) => { if (e.target instanceof HTMLMediaElement) { st.known.add(e.target); st.last = e.target; attach(e.target); post({ wdplaying: 1 }); } }, true);
+  document.addEventListener('pause', (e) => { if (e.target instanceof HTMLMediaElement) post({ wdpaused: 1 }); }, true);
 
   const start = async () => {
     if (st.on) return;
@@ -59,4 +60,5 @@ window.addEventListener('message', (e) => {
   if (e.data.wdbegin) ipcRenderer.send('cap:begin');
   if (e.data.wdchunk) ipcRenderer.send('cap:chunk', e.data.wdchunk);
   if (e.data.wdplaying) ipcRenderer.sendToHost('wd:playing');
+  if (e.data.wdpaused) ipcRenderer.sendToHost('wd:paused');
 });
