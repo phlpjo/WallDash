@@ -127,7 +127,7 @@ app.whenReady().then(() => {
     setTimeout(() => { const st = nasindex.state(); if (!st.building && (!st.count || Date.now() - st.at > 12 * 3600e3)) nasindex.build(); }, 20000);
   });
   safe('stream', () => { stream.init(app.getPath('userData'), log); stream.setCookieProvider(ytCookies); });
-  safe('einkauf-wlan', () => shopsync.init({ store, stream, log, onChange: (d) => win && !win.isDestroyed() && win.webContents.send('shop:changed', d) }));
+  safe('einkauf-wlan', () => shopsync.init({ store, stream, log, dataDir: app.getPath('userData'), onChange: (d) => win && !win.isDestroyed() && win.webContents.send('shop:changed', d) }));
   safe('spotify', () => spotify.init(
     () => { const c = store.get('spotify') || {}; return { clientId: c.clientId, refresh: dec(c.refresh) }; },
     (patch) => { const c = store.get('spotify') || {}; store.set('spotify', { ...c, ...(patch.refresh ? { refresh: enc(patch.refresh) } : {}) }); }

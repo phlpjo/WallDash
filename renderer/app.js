@@ -2150,12 +2150,13 @@ RENDER.timer = (p) => {
 async function shopQr() {
   let l; try { l = await call('shop:link'); } catch (e) { toast(e.message); return; }
   const body = (x) => `<h1 style="margin-bottom:6px">Einkaufsliste aufs Handy</h1>
-    <div class="muted" style="font-size:15px;margin-bottom:16px">Im WLAN scannen – alle Handys sehen dieselbe Liste, Änderungen erscheinen sofort überall. Tipp: im Browser „Zum Home-Bildschirm“, dann ist es wie eine App.</div>
+    <div class="muted" style="font-size:15px;margin-bottom:16px">Im WLAN scannen, dann im Browser „App installieren“ bzw. „Zum Home-Bildschirm“. Die App funktioniert auch unterwegs ohne WLAN und gleicht sich automatisch ab, sobald das Handy wieder zu Hause ist.</div>
     <div style="display:flex;gap:22px;align-items:center"><img src="${x.qr}" style="width:240px;height:240px;border-radius:14px;background:#fff;padding:8px;flex:none">
     <div class="col" style="gap:10px;min-width:0"><div class="dim" style="font-size:14px;overflow-wrap:anywhere">${esc(x.url)}</div>
     <div class="muted" style="font-size:14px">${x.devices ? `${x.devices} Gerät${x.devices > 1 ? 'e' : ''} gerade verbunden` : 'Noch kein Handy verbunden'}</div>
     <button class="btn small" data-shopreset>Neuer Link (alte Handys sperren)</button>
-    <div class="dim" style="font-size:13px">Klappt es nicht? Unter „Mehr“ die Netzwerkfreigabe (Firewall) einrichten.</div></div></div>`;
+    ${x.app ? '' : '<div style="font-size:13px;color:#e8b34b">Zertifikat noch nicht geladen (Internet?) – Liste geht, aber noch nicht als App installierbar.</div>'}
+    <div class="dim" style="font-size:13px">Seite lädt nicht? In der FritzBox unter Heimnetz → Netzwerk → Netzwerkeinstellungen beim DNS-Rebind-Schutz „local-ip.sh“ als Ausnahme eintragen. Und unter „Mehr“ die Netzwerkfreigabe (Firewall) einrichten.</div></div></div>`;
   modal(body(l), (c) => $('[data-shopreset]', c)?.addEventListener('click', async () => {
     const n = await call('shop:reset').catch(() => null); if (!n) return;
     closeModal(); toast('Neuer Link – bitte neu scannen'); setTimeout(shopQr, 300);
