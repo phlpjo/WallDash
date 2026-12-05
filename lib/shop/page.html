@@ -3,6 +3,7 @@
 <meta name="theme-color" content="#000000"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Einkauf">
 <link rel="apple-touch-icon" href="/einkauf/icon-192.png">
+<link rel="manifest" href="/einkauf/manifest.json">
 <title>Einkauf</title><style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:#000;color:#f2f2f2;font:17px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(18px + env(safe-area-inset-top)) 16px calc(30px + env(safe-area-inset-bottom))}
@@ -22,8 +23,11 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .clr{background:none;color:#aaa;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
 .empty{color:#777;text-align:center;padding:40px 0}
 .hint{color:#666;font-size:13px;text-align:center;margin-top:24px}
+.inst{display:none;background:#f2f2f2;color:#000;border-radius:14px;padding:14px;margin:0 0 14px;width:100%;font-weight:500}
+.ihint{display:none;color:#e8b34b;font-size:14px;margin:0 0 14px;line-height:1.4}
 </style></head><body>
 <h1>Einkauf<span class="st" id="st"><span id="stt"></span><i></i></span></h1>
+<button class="inst" id="inst">App installieren</button><div class="ihint" id="ihint"></div>
 <form id="f"><input id="in" placeholder="Was fehlt?" autocomplete="off" enterkeyhint="done"><button class="add" aria-label="Hinzufügen">+</button></form>
 <div class="chips" id="sg"></div><div id="ls"></div><div class="hint" id="hint"></div>
 <script>
@@ -103,6 +107,19 @@ addEventListener('online', sync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 setInterval(() => { if (!online || queue.length) sync(); }, 10000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/einkauf/sw.js', { scope: '/einkauf/' }).catch(() => {});
-const m = document.createElement('link'); m.rel = 'manifest'; m.href = '/einkauf/manifest.json?k=' + encodeURIComponent(K); document.head.appendChild(m);
+// Installieren: eigener Knopf, sobald Chrome es anbietet – sonst Hinweis, warum nicht
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+let bip = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); bip = e; document.getElementById('inst').style.display = 'block'; document.getElementById('ihint').style.display = 'none'; });
+document.getElementById('inst').onclick = async () => { if (!bip) return; bip.prompt(); await bip.userChoice.catch(() => {}); bip = null; document.getElementById('inst').style.display = 'none'; };
+addEventListener('appinstalled', () => { document.getElementById('inst').style.display = 'none'; });
+if (!standalone) setTimeout(() => {
+  if (bip) return;
+  const h = document.getElementById('ihint');
+  h.textContent = !isSecureContext
+    ? 'Als App installieren geht nur über den App-Link (https). Am Tablet unter „Aufs Handy“ den App-Link scannen – fehlt er, dort „Verbindung prüfen“.'
+    : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone: Teilen-Symbol → „Zum Home-Bildschirm“.' : 'Zum Installieren: Chrome-Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.';
+  h.style.display = 'block';
+}, 3500);
 draw(); sync();
 </script></body></html>
