@@ -2287,6 +2287,8 @@ function onUpd(st) {
   if (S.tab === 'mehr') { const t = $('[data-updtxt]'); if (t && prev === S.upd.status) t.textContent = updText(S.upd); else render(true); }
   if (prev !== 'ready' && S.upd.status === 'ready' && S.st.autoUpdate === false) toast(`Update ${S.upd.ready?.version} bereit – unter „Mehr“ installieren`);
 }
+// Pause von außen (Sonos-App, Taste am Lautsprecher): Cover-Schoner nach der kurzen Überbrückung verlassen
+setInterval(() => { if (S.idle && S.saver === 'cover' && !playingNow()) saverTick(); }, 2000);
 // automatisch: nachts im Ruhemodus installieren, wenn nichts läuft
 setInterval(() => {
   const h = new Date().getHours();
