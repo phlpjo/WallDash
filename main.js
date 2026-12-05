@@ -23,6 +23,7 @@ const sonos = require('./lib/sonos');
 const nasindex = require('./lib/nasindex');
 const autoplay = require('./lib/autoplay');
 const updater = require('./lib/updater');
+const shopsync = require('./lib/shopsync');
 const bright = require('./lib/brightness');
 const cal = require('./lib/calendar');
 const tv = require('./lib/samsung');
@@ -126,6 +127,7 @@ app.whenReady().then(() => {
     setTimeout(() => { const st = nasindex.state(); if (!st.building && (!st.count || Date.now() - st.at > 12 * 3600e3)) nasindex.build(); }, 20000);
   });
   safe('stream', () => { stream.init(app.getPath('userData'), log); stream.setCookieProvider(ytCookies); });
+  safe('einkauf-wlan', () => shopsync.init({ store, stream, log, onChange: (d) => win && !win.isDestroyed() && win.webContents.send('shop:changed', d) }));
   safe('spotify', () => spotify.init(
     () => { const c = store.get('spotify') || {}; return { clientId: c.clientId, refresh: dec(c.refresh) }; },
     (patch) => { const c = store.get('spotify') || {}; store.set('spotify', { ...c, ...(patch.refresh ? { refresh: enc(patch.refresh) } : {}) }); }
@@ -156,7 +158,9 @@ const hs = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => {
 });
 
 hs('store:get', (k) => store.get(k));
-hs('store:set', (k, v) => store.set(k, v));
+hs('store:set', (k, v) => { const r = store.set(k, v); if (k === 'shopping' || k === 'shoppingFreq') shopsync.broadcast(); return r; });
+h('shop:link', () => shopsync.link());
+h('shop:reset', () => shopsync.resetToken());
 h('app:version', () => app.getVersion());
 
 h('wled:list', () => wled.list(store ? store.get('wledManual') : []));

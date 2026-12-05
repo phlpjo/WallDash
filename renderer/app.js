@@ -2121,13 +2121,28 @@ RENDER.timer = (p) => {
 };
 
 // ---------- Einkauf ----------
+// Handys im WLAN: QR-Code scannen → gleiche Liste, live synchron
+async function shopQr() {
+  let l; try { l = await call('shop:link'); } catch (e) { toast(e.message); return; }
+  const body = (x) => `<h1 style="margin-bottom:6px">Einkaufsliste aufs Handy</h1>
+    <div class="muted" style="font-size:15px;margin-bottom:16px">Im WLAN scannen – alle Handys sehen dieselbe Liste, Änderungen erscheinen sofort überall. Tipp: im Browser „Zum Home-Bildschirm“, dann ist es wie eine App.</div>
+    <div style="display:flex;gap:22px;align-items:center"><img src="${x.qr}" style="width:240px;height:240px;border-radius:14px;background:#fff;padding:8px;flex:none">
+    <div class="col" style="gap:10px;min-width:0"><div class="dim" style="font-size:14px;overflow-wrap:anywhere">${esc(x.url)}</div>
+    <div class="muted" style="font-size:14px">${x.devices ? `${x.devices} Gerät${x.devices > 1 ? 'e' : ''} gerade verbunden` : 'Noch kein Handy verbunden'}</div>
+    <button class="btn small" data-shopreset>Neuer Link (alte Handys sperren)</button>
+    <div class="dim" style="font-size:13px">Klappt es nicht? Unter „Mehr“ die Netzwerkfreigabe (Firewall) einrichten.</div></div></div>`;
+  modal(body(l), (c) => $('[data-shopreset]', c)?.addEventListener('click', async () => {
+    const n = await call('shop:reset').catch(() => null); if (!n) return;
+    closeModal(); toast('Neuer Link – bitte neu scannen'); setTimeout(shopQr, 300);
+  }));
+}
 RENDER.einkauf = (p) => {
   const list = S.st.shopping || [];
   const freq = S.st.shoppingFreq || {};
   const open = new Set(list.filter((i) => !i.done).map((i) => i.text.toLowerCase()));
   const sugg = Object.entries(freq).filter(([t]) => !open.has(t.toLowerCase())).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([t]) => t);
   const items = [...list.filter((i) => !i.done), ...list.filter((i) => i.done)];
-  p.innerHTML = `<div class="row"><h1 class="grow">Einkauf</h1><button class="btn small" data-amz>${ICON('cart', 20)} Amazon</button></div>
+  p.innerHTML = `<div class="row"><h1 class="grow">Einkauf</h1><button class="btn small" data-shopqr>${ICON('link', 20)} Aufs Handy</button><button class="btn small" data-amz>${ICON('cart', 20)} Amazon</button></div>
     <div class="shopin"><input placeholder="Was fehlt?" data-in enterkeyhint="done"><button class="btn on wide" data-addi>${ICON('plus', 22)} Hinzufügen</button></div>
     ${sugg.length ? `<div class="chips" style="margin-top:var(--gap)">${sugg.map((t) => `<button class="btn small" data-sg="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>` : ''}
     <div class="list">${items.map((i) => `<button class="item ${i.done ? 'done' : ''}" data-it="${i.id}"><span class="box">${i.done ? ICON('check', 20) : ''}</span><span class="tx grow ell">${esc(i.text)}</span></button>`).join('') || '<div class="empty">Liste ist leer</div>'}</div>
@@ -2148,6 +2163,7 @@ RENDER.einkauf = (p) => {
   $$('[data-sg]', p).forEach((b) => b.addEventListener('click', () => add(b.dataset.sg)));
   const amazon = (q) => openQuick({ name: 'Amazon', type: 'url', target: q ? `https://www.amazon.de/s?k=${encodeURIComponent(q)}` : 'https://www.amazon.de' });
   $('[data-amz]', p).addEventListener('click', () => amazon(''));
+  $('[data-shopqr]', p).addEventListener('click', shopQr);
   $$('[data-it]', p).forEach((b) => {
     const it = (S.st.shopping || []).find((i) => i.id === b.dataset.it);
     const toggle = () => { save('shopping', (S.st.shopping || []).map((i) => (i.id === it.id ? { ...i, done: !i.done } : i))); render(true); };
@@ -2751,6 +2767,13 @@ function updateFullBtn() {
   call('app:version').then((v) => { S.version = v; }).catch(() => {});
   call('upd:state').then(onUpd).catch(() => {});
   bridge.on('upd:state', onUpd);
+  bridge.on('shop:changed', (d) => {
+    S.st.shopping = d.shopping; S.st.shoppingFreq = d.shoppingFreq;
+    if (S.tab !== 'einkauf') return;
+    const inp = $('[data-in]'), typing = inp && document.activeElement === inp ? inp.value : null;
+    render(true);
+    if (typing !== null) { const i = $('[data-in]'); if (i) { i.value = typing; i.focus(); } }
+  });
   S.showLyr = !!S.st.showLyr;
   setInterval(refreshLyrPos, 1500);
   await loadGcal();
