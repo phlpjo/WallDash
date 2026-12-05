@@ -28,7 +28,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 </style></head><body>
 <h1>Einkauf<span class="st" id="st"><span id="stt"></span><i></i></span></h1>
 <button class="inst" id="inst">App installieren</button><div class="ihint" id="ihint"></div>
-<form id="f"><input id="in" placeholder="Was fehlt?" autocomplete="off" enterkeyhint="done"><button class="add" aria-label="Hinzufügen">+</button></form>
+<form id="f"><input id="in" placeholder="Was fehlt?" autocomplete="off" enterkeyhint="enter"><button class="add" aria-label="Hinzufügen">+</button></form>
 <div class="chips" id="sg"></div><div id="ls"></div><div class="hint" id="hint"></div>
 <script>
 // Offline zuerst: Liste + offene Änderungen liegen im Handy. Im WLAN werden die Änderungen ans Tablet geschickt.
@@ -95,7 +95,9 @@ function live() {
 }
 function stopLive() { if (es) { try { es.close(); } catch (_) {} es = null; } }
 
-document.getElementById('f').onsubmit = (e) => { e.preventDefault(); const i = document.getElementById('in'); const t = i.value.trim().slice(0, 80); if (t) { op({ op: 'add', id: uid(), text: t }); i.value = ''; } };
+// nach dem Hinzufügen im Feld bleiben (Tastatur bleibt offen) → schnell mehrere Sachen eintragen
+document.getElementById('f').onsubmit = (e) => { e.preventDefault(); const i = document.getElementById('in'); const t = i.value.trim().slice(0, 80); if (t) { op({ op: 'add', id: uid(), text: t }); i.value = ''; } i.focus(); };
+document.querySelector('.add').addEventListener('pointerdown', (e) => e.preventDefault()); // Knopf nimmt dem Feld nicht den Fokus
 document.body.addEventListener('click', (e) => {
   const r = e.target.closest('[data-r]'); if (r) { op({ op: 'remove', id: r.dataset.r }); return; }
   const c = e.target.closest('[data-c]'); if (c) { if (confirm('Erledigte löschen?')) op({ op: 'removeMany', ids: view().filter((i) => i.done).map((i) => i.id) }); return; }
