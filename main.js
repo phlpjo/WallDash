@@ -161,6 +161,7 @@ hs('store:get', (k) => store.get(k));
 hs('store:set', (k, v) => { const r = store.set(k, v); if (k === 'shopping' || k === 'shoppingFreq') shopsync.broadcast(); return r; });
 h('shop:link', () => shopsync.link());
 h('shop:reset', () => shopsync.resetToken());
+h('shop:diag', () => shopsync.diag());
 h('app:version', () => app.getVersion());
 
 h('wled:list', () => wled.list(store ? store.get('wledManual') : []));

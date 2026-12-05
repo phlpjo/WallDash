@@ -2148,20 +2148,34 @@ RENDER.timer = (p) => {
 
 // ---------- Einkauf ----------
 // Handys im WLAN: QR-Code scannen → gleiche Liste, live synchron
-async function shopQr() {
+async function shopQr(plain = false) {
   let l; try { l = await call('shop:link'); } catch (e) { toast(e.message); return; }
+  const useApp = l.app && !plain;
   const body = (x) => `<h1 style="margin-bottom:6px">Einkaufsliste aufs Handy</h1>
-    <div class="muted" style="font-size:15px;margin-bottom:16px">Im WLAN scannen, dann im Browser „App installieren“ bzw. „Zum Home-Bildschirm“. Die App funktioniert auch unterwegs ohne WLAN und gleicht sich automatisch ab, sobald das Handy wieder zu Hause ist.</div>
-    <div style="display:flex;gap:22px;align-items:center"><img src="${x.qr}" style="width:240px;height:240px;border-radius:14px;background:#fff;padding:8px;flex:none">
-    <div class="col" style="gap:10px;min-width:0"><div class="dim" style="font-size:14px;overflow-wrap:anywhere">${esc(x.url)}</div>
+    <div class="muted" style="font-size:15px;margin-bottom:12px">${useApp ? 'Im WLAN scannen, dann im Browser „App installieren“ bzw. „Zum Home-Bildschirm“. Geht auch unterwegs ohne WLAN und gleicht sich zu Hause automatisch ab.' : 'Einfacher Link: nur im WLAN, nicht installierbar – gut zum Testen, ob die Verbindung grundsätzlich klappt.'}</div>
+    ${x.app ? `<div class="chips" style="margin-bottom:12px"><button class="btn small ${useApp ? 'on' : ''}" data-shopmode="app">App-Link</button><button class="btn small ${useApp ? '' : 'on'}" data-shopmode="plain">Einfacher Link</button></div>` : ''}
+    <div style="display:flex;gap:22px;align-items:flex-start"><img src="${useApp ? x.qr : x.qrPlain}" style="width:230px;height:230px;border-radius:14px;background:#fff;padding:8px;flex:none">
+    <div class="col" style="gap:10px;min-width:0"><div class="dim" style="font-size:14px;overflow-wrap:anywhere">${esc(useApp ? x.url : x.plain)}</div>
     <div class="muted" style="font-size:14px">${x.devices ? `${x.devices} Gerät${x.devices > 1 ? 'e' : ''} gerade verbunden` : 'Noch kein Handy verbunden'}</div>
-    <button class="btn small" data-shopreset>Neuer Link (alte Handys sperren)</button>
-    ${x.app ? '' : '<div style="font-size:13px;color:#e8b34b">Zertifikat noch nicht geladen (Internet?) – Liste geht, aber noch nicht als App installierbar.</div>'}
-    <div class="dim" style="font-size:13px">Seite lädt nicht? In der FritzBox unter Heimnetz → Netzwerk → Netzwerkeinstellungen beim DNS-Rebind-Schutz „local-ip.sh“ als Ausnahme eintragen. Und unter „Mehr“ die Netzwerkfreigabe (Firewall) einrichten.</div></div></div>`;
-  modal(body(l), (c) => $('[data-shopreset]', c)?.addEventListener('click', async () => {
-    const n = await call('shop:reset').catch(() => null); if (!n) return;
-    closeModal(); toast('Neuer Link – bitte neu scannen'); setTimeout(shopQr, 300);
-  }));
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small" data-shopdiag>Verbindung prüfen</button><button class="btn small" data-shopreset>Neuer Link</button></div>
+    <div data-shopdiagout style="font-size:14px"></div></div></div>`;
+  modal(body(l), (c) => {
+    $$('[data-shopmode]', c).forEach((b) => b.addEventListener('click', () => { closeModal(); setTimeout(() => shopQr(b.dataset.shopmode === 'plain'), 250); }));
+    $('[data-shopreset]', c)?.addEventListener('click', async () => {
+      const n = await call('shop:reset').catch(() => null); if (!n) return;
+      closeModal(); toast('Neuer Link – alte Handys gesperrt, bitte neu scannen'); setTimeout(() => shopQr(plain), 300);
+    });
+    $('[data-shopdiag]', c)?.addEventListener('click', async (e) => {
+      const out = $('[data-shopdiagout]', c); e.target.disabled = true; out.innerHTML = '<span class="muted">prüfe …</span>';
+      let d; try { d = await call('shop:diag'); } catch (err) { out.textContent = err.message; return; } finally { e.target.disabled = false; }
+      const ln = (ok, t, hint) => `<div style="margin-top:6px">${ok ? '✓' : '✗'} ${esc(t)}${!ok && hint ? `<div class="dim" style="font-size:13px;margin-left:18px">${esc(hint)}</div>` : ''}</div>`;
+      out.innerHTML = ln(d.http.ok, `Liste im WLAN (http, ${d.ip})`, `Server antwortet nicht: ${d.http.err || d.http.code}`)
+        + ln(!!d.certUntil, d.certUntil ? `Zertifikat gültig bis ${d.certUntil}` : 'Zertifikat fehlt', `Download von local-ip.sh klappt nicht${d.certError ? ': ' + d.certError : ''} – Internet am Tablet?`)
+        + ln(d.dnsOk, `Name ${d.host} → ${d.dns || '–'}`, d.dns ? `zeigt auf ${d.dns}, nicht auf ${d.ip}` : `wird nicht aufgelöst (${d.dnsErr || '?'}) – FritzBox-Rebind-Ausnahme „local-ip.sh“ prüfen, Box ggf. neu starten`)
+        + ln(d.https.ok, 'App-Server (https, Port 53701)', d.httpsError || d.https.err || '')
+        + `<div class="dim" style="font-size:13px;margin-top:8px">Klappt hier alles, aber das Handy lädt nicht: Handy im selben WLAN (nicht Gast-WLAN)? Unter „Mehr“ die Netzwerkfreigabe nochmal ausführen.</div>`;
+    });
+  });
 }
 RENDER.einkauf = (p) => {
   const list = S.st.shopping || [];
