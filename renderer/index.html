@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file: http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'">
+  <title>WandDash</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="stars"></canvas>
+
+  <main id="app">
+    <section class="page active" id="p-home"></section>
+    <section class="page" id="p-licht"></section>
+    <section class="page" id="p-musik"></section>
+    <section class="page" id="p-tv"></section>
+    <section class="page" id="p-timer"></section>
+    <section class="page" id="p-einkauf"></section>
+    <section class="page" id="p-kalender"></section>
+    <section class="page" id="p-wecker"></section>
+    <section class="page" id="p-mehr"></section>
+  </main>
+
+  <nav id="tabs"></nav>
+
+  <div id="idle" class="overlay"></div>
+  <div id="saver" class="overlay"><div class="sv-img a"></div><div class="sv-img b"></div><div class="sv-shade"></div><div class="sv-cover"></div><div class="sv-info"></div><div class="sv-quote"></div></div>
+  <div id="sbctl"></div>
+  <div id="browser" class="overlay">
+    <div class="btool">
+      <button class="ibtn" data-b="back"></button>
+      <button class="ibtn" data-b="fwd"></button>
+      <button class="ibtn" data-b="reload"></button>
+      <div class="btitle" id="btitle"></div>
+      <button class="ibtn" data-b="more" style="display:none"></button>
+      <button class="btn small on" data-b="sonos" style="display:none"></button>
+      <button class="btn small" data-b="room" style="display:none"></button>
+      <button class="btn wide" data-b="close">Zurück zum Dashboard</button>
+    </div>
+    <div id="bholder"></div>
+  </div>
+  <div id="alert" class="overlay"></div>
+  <div id="modal" class="overlay"></div>
+  <div id="toast"></div>
+  <div id="lpholder"></div>
+
+  <script src="icons.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
