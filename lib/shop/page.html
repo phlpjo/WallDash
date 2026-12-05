@@ -118,7 +118,7 @@ if (!standalone) setTimeout(() => {
   const h = document.getElementById('ihint');
   h.textContent = !isSecureContext
     ? 'Als App installieren geht nur über den App-Link (https). Am Tablet unter „Aufs Handy“ den App-Link scannen – fehlt er, dort „Verbindung prüfen“.'
-    : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone: Teilen-Symbol → „Zum Home-Bildschirm“.' : 'Zum Installieren: Chrome-Menü ⋮ → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.';
+    : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone: Teilen-Symbol → „Zum Home-Bildschirm“.' : 'Zum Installieren: Chrome-Menü ⋮ → „Zum Startbildschirm hinzufügen“ → „Installieren“ (nicht „Verknüpfung erstellen“).';
   h.style.display = 'block';
 }, 3500);
 draw(); sync();
