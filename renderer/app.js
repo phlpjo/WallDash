@@ -2322,8 +2322,8 @@ function onUpd(st) {
   if (S.tab === 'mehr') { const t = $('[data-updtxt]'); if (t && prev === S.upd.status) t.textContent = updText(S.upd); else render(true); }
   if (prev !== 'ready' && S.upd.status === 'ready' && S.st.autoUpdate === false) toast(`Update ${S.upd.ready?.version} bereit – unter „Mehr“ installieren`);
 }
-// Pause von außen (Sonos-App, Taste am Lautsprecher): Cover-Schoner nach der kurzen Überbrückung verlassen
-setInterval(() => { if (S.idle && S.saver === 'cover' && !playingNow()) saverTick(); }, 2000);
+// Schoner regelmäßig neu bewerten: Pause von außen, neue Bilder im Ordner, Musik beendet …
+setInterval(() => { if (S.idle) saverTick(); }, 3000);
 // automatisch: nachts im Ruhemodus installieren, wenn nichts läuft
 setInterval(() => {
   const h = new Date().getHours();
@@ -2635,7 +2635,7 @@ function camStop() {
 function saverTick() {
   const c = saverCfg();
   if (!S.idle) { hideSaver(); camStop(); return; }
-  if (Date.now() - svLoaded > 5 * 60000) loadSaverImgs();
+  if (Date.now() - svLoaded > 60000) loadSaverImgs(); // neue Bilder im Ordner spätestens nach einer Minute
   if (c.presence) {
     camStart();
     const present = Date.now() - Math.max(S.lastMotion || 0, S.lastAct) < c.holdMin * 60000;
@@ -2721,6 +2721,7 @@ function goIdle() {
   if (S.idle || S.browserOpen || $('#alert').classList.contains('show') || $('#modal').classList.contains('show')) return;
   S.idle = true; S.idleSince = Date.now(); document.body.classList.add('idle'); $('#idle').classList.add('show'); updateIdle(); applyBrightness(); renderSbctl();
   saverTick();
+  loadSaverImgs().then(() => { if (S.idle) saverTick(); }); // Ordner frisch einlesen
   if (S.tab !== 'home') go('home');
 }
 function setOff(v) {
