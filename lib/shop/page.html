@@ -23,11 +23,15 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .clr{background:none;color:#aaa;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
 .empty{color:#777;text-align:center;padding:40px 0}
 .hint{color:#666;font-size:13px;text-align:center;margin-top:24px}
+.tabs{display:flex;gap:8px;overflow-x:auto;margin:0 0 10px;padding-bottom:2px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;background:rgba(255,255,255,.07);border-radius:20px;padding:9px 15px;font-size:15px;color:#bbb;user-select:none;-webkit-user-select:none}
+.tab.on{background:#f2f2f2;color:#000}.tab .n{opacity:.55;font-size:12px;margin-left:5px}.tab.plus{padding:9px 14px}
 .inst{display:none;background:#f2f2f2;color:#000;border-radius:14px;padding:14px;margin:0 0 14px;width:100%;font-weight:500}
 .ihint{display:none;color:#e8b34b;font-size:14px;margin:0 0 14px;line-height:1.4}
 </style></head><body>
 <h1>Einkauf<span class="st" id="st"><span id="stt"></span><i></i></span></h1>
 <button class="inst" id="inst">App installieren</button><div class="ihint" id="ihint"></div>
+<div class="tabs" id="tabs"></div>
 <form id="f"><input id="in" placeholder="Was fehlt?" autocomplete="off" enterkeyhint="enter"><button class="add" aria-label="Hinzufügen">+</button></form>
 <div class="chips" id="sg"></div><div id="ls"></div><div class="hint" id="hint"></div>
 <script>
@@ -36,25 +40,41 @@ const qs = new URLSearchParams(location.search);
 const K = qs.get('k') || localStorage.wdk || '';
 if (qs.get('k')) localStorage.wdk = qs.get('k');
 const L = { get: (k, d) => { try { return JSON.parse(localStorage[k]) ?? d; } catch (_) { return d; } }, set: (k, v) => { localStorage[k] = JSON.stringify(v); } };
-let server = L.get('wdItems', []), queue = L.get('wdQueue', []), sugg = L.get('wdSugg', []), online = false, syncing = false;
+let server = L.get('wdItems', []), lists = L.get('wdLists', [{ id: 'main', name: 'Einkauf' }]), queue = L.get('wdQueue', []), sugg = L.get('wdSugg', []), online = false, syncing = false;
+let tab = localStorage.wdTab || 'main';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+const inL = (i) => i.list || 'main';
 function applyOne(l, op) {
   if (op.op === 'add') {
-    if (l.some((i) => !i.done && i.text.toLowerCase() === op.text.toLowerCase())) return l;
-    const d = l.find((i) => i.done && i.text.toLowerCase() === op.text.toLowerCase());
-    return d ? l.map((i) => (i === d ? { ...i, done: false } : i)) : [...l, { id: op.id, text: op.text, done: false }];
+    const same = (i) => inL(i) === (op.list || 'main') && i.text.toLowerCase() === op.text.toLowerCase();
+    if (l.some((i) => !i.done && same(i))) return l;
+    const d = l.find((i) => i.done && same(i));
+    return d ? l.map((i) => (i === d ? { ...i, done: false } : i)) : [...l, { id: op.id, text: op.text, done: false, list: op.list || 'main' }];
   }
+  if (op.op === 'listRemove') return l.filter((i) => inL(i) !== op.id);
   if (op.op === 'set') return l.map((i) => (i.id === op.id ? { ...i, done: op.done } : i));
   if (op.op === 'remove') return l.filter((i) => i.id !== op.id);
   if (op.op === 'removeMany') { const s = new Set(op.ids); return l.filter((i) => !s.has(i.id)); }
   return l;
 }
 const view = () => queue.reduce(applyOne, server);
+function viewLists() {
+  let ls = lists.slice();
+  for (const o of queue) {
+    if (o.op === 'listAdd' && !ls.some((x) => x.id === o.id)) ls.push({ id: o.id, name: o.name });
+    if (o.op === 'listRename') ls = ls.map((x) => (x.id === o.id ? { ...x, name: o.name } : x));
+    if (o.op === 'listRemove' && ls.length > 1) ls = ls.filter((x) => x.id !== o.id);
+  }
+  return ls;
+}
 
 function draw() {
-  const items = view(), o = items.filter((i) => !i.done), d = items.filter((i) => i.done);
+  const ls = viewLists(); if (!ls.some((x) => x.id === tab)) { tab = ls[0].id; localStorage.wdTab = tab; }
+  const all = view(), items = all.filter((i) => inL(i) === tab), o = items.filter((i) => !i.done), d = items.filter((i) => i.done);
+  const cnt = (id) => all.filter((i) => inL(i) === id && !i.done).length;
+  document.getElementById('tabs').innerHTML = ls.map((x) => '<button class="tab ' + (x.id === tab ? 'on' : '') + '" data-tab="' + x.id + '">' + esc(x.name) + (cnt(x.id) ? '<span class="n">' + cnt(x.id) + '</span>' : '') + '</button>').join('') + '<button class="tab plus" data-tabadd>+</button>';
   const row = (i) => '<div class="it ' + (i.done ? 'done' : '') + '" data-t="' + i.id + '"><span class="bx">' + (i.done ? '✓' : '') + '</span><span class="tx">' + esc(i.text) + '</span><button class="x" data-r="' + i.id + '" aria-label="Entfernen">×</button></div>';
   document.getElementById('ls').innerHTML = (o.length ? o.map(row).join('') : '<div class="empty">Alles da 🎉</div>') + (d.length ? '<div class="sec"><span>Erledigt</span><button class="clr" data-c>Löschen</button></div>' + d.map(row).join('') : '');
   const open = new Set(o.map((i) => i.text.toLowerCase()));
@@ -77,8 +97,8 @@ async function sync() {
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
     queue = queue.filter((q) => !sending.some((s) => s.opId === q.opId)); // nur Gesendetes aus der Warteschlange
-    server = j.items; sugg = j.sugg || [];
-    L.set('wdQueue', queue); L.set('wdItems', server); L.set('wdSugg', sugg);
+    server = j.items; sugg = j.sugg || []; if (j.lists) lists = j.lists;
+    L.set('wdQueue', queue); L.set('wdItems', server); L.set('wdSugg', sugg); L.set('wdLists', lists);
     online = true;
   } catch (_) { online = false; }
   syncing = false; draw();
@@ -90,20 +110,37 @@ let es = null;
 function live() {
   if (es || !K || !window.EventSource) return;
   es = new EventSource('/einkauf/events?k=' + encodeURIComponent(K));
-  es.onmessage = (m) => { const j = JSON.parse(m.data); online = true; if (queue.length) { sync(); return; } server = j.items; sugg = j.sugg || []; L.set('wdItems', server); L.set('wdSugg', sugg); draw(); };
+  es.onmessage = (m) => { const j = JSON.parse(m.data); online = true; if (queue.length) { sync(); return; } server = j.items; sugg = j.sugg || []; if (j.lists) { lists = j.lists; L.set('wdLists', lists); } L.set('wdItems', server); L.set('wdSugg', sugg); draw(); };
   es.onerror = () => { stopLive(); online = false; draw(); };
 }
 function stopLive() { if (es) { try { es.close(); } catch (_) {} es = null; } }
 
 // nach dem Hinzufügen im Feld bleiben (Tastatur bleibt offen) → schnell mehrere Sachen eintragen
-document.getElementById('f').onsubmit = (e) => { e.preventDefault(); const i = document.getElementById('in'); const t = i.value.trim().slice(0, 80); if (t) { op({ op: 'add', id: uid(), text: t }); i.value = ''; } i.focus(); };
+document.getElementById('f').onsubmit = (e) => { e.preventDefault(); const i = document.getElementById('in'); const t = i.value.trim().slice(0, 80); if (t) { op({ op: 'add', id: uid(), text: t, list: tab }); i.value = ''; } i.focus(); };
 document.querySelector('.add').addEventListener('pointerdown', (e) => e.preventDefault()); // Knopf nimmt dem Feld nicht den Fokus
 document.body.addEventListener('click', (e) => {
   const r = e.target.closest('[data-r]'); if (r) { op({ op: 'remove', id: r.dataset.r }); return; }
-  const c = e.target.closest('[data-c]'); if (c) { if (confirm('Erledigte löschen?')) op({ op: 'removeMany', ids: view().filter((i) => i.done).map((i) => i.id) }); return; }
-  const s = e.target.closest('[data-s]'); if (s) { op({ op: 'add', id: uid(), text: s.dataset.s }); return; }
+  const c = e.target.closest('[data-c]'); if (c) { if (confirm('Erledigte löschen?')) op({ op: 'removeMany', ids: view().filter((i) => i.done && inL(i) === tab).map((i) => i.id) }); return; }
+  const s = e.target.closest('[data-s]'); if (s) { op({ op: 'add', id: uid(), text: s.dataset.s, list: tab }); return; }
+  const tb = e.target.closest('[data-tab]'); if (tb) { if (pressed) { pressed = false; return; } tab = tb.dataset.tab; localStorage.wdTab = tab; draw(); return; }
+  const ta = e.target.closest('[data-tabadd]'); if (ta) { const n = (prompt('Name der neuen Liste:') || '').trim().slice(0, 30); if (n) { const id = uid(); op({ op: 'listAdd', id, name: n }); tab = id; localStorage.wdTab = id; draw(); } return; }
   const t = e.target.closest('[data-t]'); if (t) { const it = view().find((i) => i.id === t.dataset.t); if (it) op({ op: 'set', id: it.id, done: !it.done }); }
 });
+// Tab gedrückt halten: umbenennen oder löschen
+let pressT = null, pressed = false;
+document.getElementById('tabs').addEventListener('pointerdown', (e) => {
+  const tb = e.target.closest('[data-tab]'); if (!tb) return;
+  pressed = false; clearTimeout(pressT);
+  pressT = setTimeout(() => {
+    pressed = true;
+    const ls = viewLists(), x = ls.find((y) => y.id === tb.dataset.tab); if (!x) return;
+    const n = prompt('Liste umbenennen (leer lassen = nichts ändern):', x.name);
+    if (n && n.trim() && n.trim() !== x.name) op({ op: 'listRename', id: x.id, name: n.trim().slice(0, 30) });
+    else if (n === '' && ls.length > 1 && confirm('„' + x.name + '“ mit allen Einträgen löschen?')) op({ op: 'listRemove', id: x.id });
+  }, 600);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => document.getElementById('tabs').addEventListener(ev, () => clearTimeout(pressT)));
+document.getElementById('tabs').addEventListener('contextmenu', (e) => e.preventDefault());
 // automatisch abgleichen: beim Öffnen, wenn das Netz zurückkommt, und regelmäßig
 addEventListener('online', sync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
@@ -120,7 +157,7 @@ if (!standalone) setTimeout(() => {
   const h = document.getElementById('ihint');
   h.textContent = !isSecureContext
     ? 'Als App installieren geht nur über den App-Link (https). Am Tablet unter „Aufs Handy“ den App-Link scannen – fehlt er, dort „Verbindung prüfen“.'
-    : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone: Teilen-Symbol → „Zum Home-Bildschirm“.' : 'Zum Installieren: Chrome-Menü ⋮ → „Zum Startbildschirm hinzufügen“ → „Installieren“. Fehlt der Punkt, ist die Seite nur in der Vorschau der Kamera-App offen: ⋮ → „In Chrome öffnen“, dann nochmal.';
+    : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone: Teilen-Symbol → „Zum Home-Bildschirm“.' : 'Zum Installieren: Chrome-Menü ⋮ → „Installieren und Verknüpfung erstellen“ (ältere Chrome-Versionen: „Zum Startbildschirm hinzufügen“) → „Installieren“.';
   h.style.display = 'block';
 }, 3500);
 draw(); sync();

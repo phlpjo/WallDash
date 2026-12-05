@@ -33,6 +33,19 @@ if (!window.api) {
         case 'sonos:browse': return { items: a[0] === 'A:ARTIST' ? ['Hokrz', 'Moderat', 'Bonobo', 'Fred again..', 'Ben Böhmer'].map((t, i) => ({ id: 'A:ARTIST/' + t, title: t, uri: 'x-rincon-playlist:X#A:ARTIST/' + t, container: true, cls: 'object.container.person.musicArtist' })) : [{ id: 'x/1', title: 'Years Passing', sub: 'Hokrz', uri: 'x-file-cifs://nas/music/a.flac', container: false, cls: 'object.item.audioItem.musicTrack' }], total: 5 };
         case 'nas:search': return { count: 5120, building: false, tracks: [{ id: 'x/1', title: 'Years Passing', artist: 'Hokrz', album: 'Years Passing', uri: 'x-file-cifs://nas/music/a.flac', cls: 'object.item.audioItem.musicTrack' }, { id: 'x/2', title: 'Nachtfahrt', artist: 'Hokrz', album: 'Years Passing', uri: 'x-file-cifs://nas/music/b.flac', cls: 'object.item.audioItem.musicTrack' }], folders: [{ id: 'S://nas/music/Hokrz', title: 'Hokrz', sub: '24 Titel · nas / music', container: true }] };
         case 'sonos:music': { const r = demo.rooms.find((x) => x.uuid === a[0]); const ref = demo.rooms.find((x) => x.uuid === a[2]); window.__calls = (window.__calls || []).concat([[ch, ...a]]); if (a[1]) r.coordinator = ref.coordinator; else r.coordinator = r.uuid; return { room: a[2] }; }
+        case 'shop:op': {
+          let items = S.st.shopping || [], lists = (S.st.shoppingLists && S.st.shoppingLists.length) ? S.st.shoppingLists : [{ id: 'main', name: 'Einkauf' }];
+          for (const o of a[0]) {
+            if (o.op === 'add') items = [...items, { id: o.id, text: o.text, done: false, list: o.list || 'main' }];
+            if (o.op === 'set') items = items.map((i) => (i.id === o.id ? { ...i, done: o.done } : i));
+            if (o.op === 'remove') items = items.filter((i) => i.id !== o.id);
+            if (o.op === 'listAdd') lists = [...lists, { id: o.id, name: o.name }];
+            if (o.op === 'listRename') lists = lists.map((l) => (l.id === o.id ? { ...l, name: o.name } : l));
+            if (o.op === 'listRemove') { lists = lists.filter((l) => l.id !== o.id); items = items.filter((i) => (i.list || 'main') !== o.id); }
+            if (o.op === 'clear') items = items.filter((i) => !(i.done && (i.list || 'main') === o.list));
+          }
+          return { items, lists, freq: S.st.shoppingFreq || {} };
+        }
         case 'sonos:transport': window.__calls = (window.__calls || []).concat([[ch, ...a]]); return null;
         case 'sonos:tv': window.__calls = (window.__calls || []).concat([[ch, ...a]]); return { room: a[0] };
         case 'tv:power': return 'on';
@@ -1146,7 +1159,7 @@ RENDER.home = (p) => {
   p.innerHTML = `<div class="home">
     <div class="htop">
     <div><div class="clock" data-clock>${fmtTime()}</div><div class="date" data-date>${fmtDate()}</div>
-      <button class="btn small alloff" data-alloff>${ICON('power', 20)} Alles aus</button></div>
+      <button class="btn small" data-mic title="Sprechen">${ICON('mic', 20)}</button><button class="btn small alloff" data-alloff>${ICON('power', 20)} Alles aus</button></div>
     <div class="hmid"><div class="scenes4">${scenes.slice(0, 4).map((s) => `<button class="btn" data-scene="${s.id}">${esc(s.name)}${s.data ? '' : ' <span class="dim">+</span>'}</button>`).join('')}</div>${quoteHtml('hquote')}</div>
     <div>${wx ? `<div class="wx-now">${ICON(wx.ic, 64)}<div class="t">${wx.t}°</div><div><div>${wx.tx}</div><div class="muted" style="font-size:15px">gefühlt ${wx.f}° · Wind ${wx.wind} km/h</div></div></div>
       <div class="wx-days">${days ? days.time.slice(0, 4).map((d, i) => `<div class="wx-day"><div class="muted">${i ? new Date(d).toLocaleDateString('de-DE', { weekday: 'short' }) : 'Heute'}</div>${ICON(WX(days.weather_code[i])[0], 26)}<div>${Math.round(days.temperature_2m_max[i])}° <span class="dim">${Math.round(days.temperature_2m_min[i])}°</span></div></div>`).join('') : ''}</div>` : '<div class="muted" style="text-align:right">Wetter lädt …</div>'}</div>
@@ -1194,6 +1207,7 @@ RENDER.home = (p) => {
     }, () => applyScene(sc));
   });
   $('[data-alloff]', p).addEventListener('click', allOff);
+  $('[data-mic]', p)?.addEventListener('click', () => voiceListen());
   // Licht-Kacheln: tippen = an/aus, halten = Einstellungen
   $$('[data-l]', p).forEach((b) => {
     const w = S.wled.find((x) => x.ip === b.dataset.l);
@@ -2177,45 +2191,79 @@ async function shopQr(plain = false) {
     });
   });
 }
+// Einkauf: mehrere Listen (Tabs), alle Änderungen laufen über denselben Abgleich wie die Handys
+const shopLists = () => (Array.isArray(S.st.shoppingLists) && S.st.shoppingLists.length ? S.st.shoppingLists : [{ id: 'main', name: 'Einkauf' }]);
+async function shopOp(ops) {
+  try {
+    const r = await call('shop:op', [].concat(ops));
+    S.st.shopping = r.items; S.st.shoppingLists = r.lists; S.st.shoppingFreq = r.freq;
+  } catch (e) { toast(e.message); }
+}
+function askName(title, value, done) {
+  modal(`<h1 style="margin-bottom:12px">${esc(title)}</h1><div class="shopin"><input class="fld" data-nm value="${esc(value || '')}" placeholder="Name" maxlength="30"><button class="btn on" data-nmok>OK</button></div>`, (c) => {
+    const i = $('[data-nm]', c); setTimeout(() => { i.focus(); i.select(); }, 50);
+    const ok = () => { const v = i.value.trim(); if (!v) return; closeModal(); done(v); };
+    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+    $('[data-nmok]', c).addEventListener('click', ok);
+  });
+}
 RENDER.einkauf = (p) => {
-  const list = S.st.shopping || [];
+  const ls = shopLists();
+  if (!ls.some((l) => l.id === S.shopTab)) S.shopTab = ls[0].id;
+  const tab = S.shopTab;
+  const all = S.st.shopping || [];
+  const list = all.filter((i) => (i.list || 'main') === tab);
   const freq = S.st.shoppingFreq || {};
   const open = new Set(list.filter((i) => !i.done).map((i) => i.text.toLowerCase()));
   const sugg = Object.entries(freq).filter(([t]) => !open.has(t.toLowerCase())).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([t]) => t);
   const items = [...list.filter((i) => !i.done), ...list.filter((i) => i.done)];
-  p.innerHTML = `<div class="row"><h1 class="grow">Einkauf</h1><button class="btn small" data-shopqr>${ICON('link', 20)} Aufs Handy</button><button class="btn small" data-amz>${ICON('cart', 20)} Amazon</button></div>
-    <div class="shopin"><input placeholder="Was fehlt?" data-in enterkeyhint="done"><button class="btn on wide" data-addi>${ICON('plus', 22)} Hinzufügen</button></div>
+  const cnt = (id) => all.filter((i) => (i.list || 'main') === id && !i.done).length;
+  p.innerHTML = `<div class="row"><h1 class="grow">Einkauf</h1>${S.voice?.ok !== false ? `<button class="btn small" data-mic>${ICON('mic', 20)} Sprechen</button>` : ''}<button class="btn small" data-shopqr>${ICON('link', 20)} Aufs Handy</button><button class="btn small" data-amz>${ICON('cart', 20)} Amazon</button></div>
+    <div class="chips shoptabs">${ls.map((l) => `<button class="btn small ${l.id === tab ? 'on' : ''}" data-tab="${l.id}">${esc(l.name)}${cnt(l.id) ? ` <span class="tcnt">${cnt(l.id)}</span>` : ''}</button>`).join('')}<button class="btn small" data-tabadd>${ICON('plus', 18)}</button></div>
+    <div class="shopin"><input placeholder="Was fehlt?" data-in enterkeyhint="enter"><button class="btn on wide" data-addi>${ICON('plus', 22)} Hinzufügen</button></div>
     ${sugg.length ? `<div class="chips" style="margin-top:var(--gap)">${sugg.map((t) => `<button class="btn small" data-sg="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>` : ''}
     <div class="list">${items.map((i) => `<button class="item ${i.done ? 'done' : ''}" data-it="${i.id}"><span class="box">${i.done ? ICON('check', 20) : ''}</span><span class="tx grow ell">${esc(i.text)}</span></button>`).join('') || '<div class="empty">Liste ist leer</div>'}</div>
-    <div class="dim" style="font-size:13px;margin-top:10px">Tippen = abhaken · gedrückt halten = bei Amazon suchen / entfernen</div>
+    <div class="dim" style="font-size:13px;margin-top:10px">Tippen = abhaken · gedrückt halten = bei Amazon suchen / entfernen · Tab gedrückt halten = umbenennen / löschen</div>
     ${list.some((i) => i.done) ? `<div class="row" style="margin-top:var(--gap)"><button class="btn grow" data-clr>${ICON('trash', 22)} Erledigte löschen (gedrückt halten)</button></div>` : ''}`;
-  const add = (text) => {
-    text = text.trim(); if (!text) return;
-    const l = S.st.shopping || [];
-    if (l.some((i) => !i.done && i.text.toLowerCase() === text.toLowerCase())) { toast('Steht schon drauf'); return; }
-    const done = l.find((i) => i.done && i.text.toLowerCase() === text.toLowerCase());
-    save('shopping', done ? l.map((i) => (i === done ? { ...i, done: false } : i)) : [...l, { id: uid(), text, done: false }]);
-    save('shoppingFreq', { ...(S.st.shoppingFreq || {}), [text]: ((S.st.shoppingFreq || {})[text] || 0) + 1 });
-    render(true); $('[data-in]', p)?.focus();
-  };
   const inp = $('[data-in]', p);
+  const refocus = () => { const i = $('[data-in]'); if (i) { i.focus(); } };
+  const add = async (text) => {
+    text = text.trim(); if (!text) { refocus(); return; }
+    if (list.some((i) => !i.done && i.text.toLowerCase() === text.toLowerCase())) { toast('Steht schon drauf'); inp.value = ''; refocus(); return; }
+    inp.value = '';
+    await shopOp({ op: 'add', id: uid(), text, list: tab });
+    render(true); refocus(); // Cursor bleibt im Feld → gleich das Nächste eintippen
+  };
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(inp.value); });
-  $('[data-addi]', p).addEventListener('click', () => add(inp.value));
+  const addBtn = $('[data-addi]', p);
+  addBtn.addEventListener('pointerdown', (e) => e.preventDefault()); // Knopf nimmt dem Feld nicht den Fokus
+  addBtn.addEventListener('click', () => add(inp.value));
   $$('[data-sg]', p).forEach((b) => b.addEventListener('click', () => add(b.dataset.sg)));
   const amazon = (q) => openQuick({ name: 'Amazon', type: 'url', target: q ? `https://www.amazon.de/s?k=${encodeURIComponent(q)}` : 'https://www.amazon.de' });
   $('[data-amz]', p).addEventListener('click', () => amazon(''));
-  $('[data-shopqr]', p).addEventListener('click', shopQr);
+  $('[data-shopqr]', p).addEventListener('click', () => shopQr());
+  $('[data-mic]', p)?.addEventListener('click', () => voiceListen());
+  // Tabs
+  $$('[data-tab]', p).forEach((b) => {
+    const l = ls.find((x) => x.id === b.dataset.tab);
+    hold(b, 550, () => actionSheet(l.name, 'Liste', [
+      ['Umbenennen', 'edit', () => askName('Liste umbenennen', l.name, async (name) => { await shopOp({ op: 'listRename', id: l.id, name }); render(true); })],
+      ...(ls.length > 1 ? [['Liste löschen', 'trash', async () => { await shopOp({ op: 'listRemove', id: l.id }); toast(`„${l.name}“ gelöscht`); render(true); }]] : [])
+    ]), () => { S.shopTab = l.id; render(true); });
+  });
+  $('[data-tabadd]', p).addEventListener('click', () => askName('Neue Liste', '', async (name) => { const id = uid(); await shopOp({ op: 'listAdd', id, name }); S.shopTab = id; render(true); }));
   $$('[data-it]', p).forEach((b) => {
-    const it = (S.st.shopping || []).find((i) => i.id === b.dataset.it);
-    const toggle = () => { save('shopping', (S.st.shopping || []).map((i) => (i.id === it.id ? { ...i, done: !i.done } : i))); render(true); };
+    const it = all.find((i) => i.id === b.dataset.it);
+    const toggle = async () => { await shopOp({ op: 'set', id: it.id, done: !it.done }); render(true); };
     hold(b, 550, () => actionSheet(it.text, '', [
       ['Bei Amazon suchen', 'cart', () => amazon(it.text)],
       [it.done ? 'Wieder offen' : 'Erledigt', 'check', toggle],
-      ['Entfernen', 'trash', () => { save('shopping', (S.st.shopping || []).filter((i) => i.id !== it.id)); render(true); }]
+      ...ls.filter((l) => l.id !== tab).map((l) => [`Nach „${l.name}“ verschieben`, 'fwd', async () => { await shopOp([{ op: 'remove', id: it.id }, { op: 'add', id: uid(), text: it.text, list: l.id }]); render(true); }]),
+      ['Entfernen', 'trash', async () => { await shopOp({ op: 'remove', id: it.id }); render(true); }]
     ]), toggle);
   });
   const clr = $('[data-clr]', p);
-  clr && hold(clr, 900, () => { save('shopping', (S.st.shopping || []).filter((i) => !i.done)); toast('Erledigte gelöscht'); render(true); }, () => toast('Gedrückt halten zum Löschen'));
+  clr && hold(clr, 900, async () => { await shopOp({ op: 'clear', list: tab }); toast('Erledigte gelöscht'); render(true); }, () => toast('Gedrückt halten zum Löschen'));
 };
 
 // ---------- Kalender ----------
@@ -2345,6 +2393,10 @@ RENDER.mehr = (p) => {
         ${quick.map((q) => `<div class="line"><input class="fld" style="width:34%" value="${esc(q.name)}" data-qn="${q.id}" placeholder="Name"><input class="fld" value="${esc(q.target)}" data-qt2="${q.id}" placeholder="https://… oder C:\\…"><button class="ibtn" data-qd="${q.id}">${ICON('trash', 22)}</button></div>`).join('')}
         <button class="btn small" data-qa>${ICON('plus', 20)} Schnellaufruf</button></div>
       ${updCard()}
+      <div class="card"><div class="row"><h2 class="grow">Sprachsteuerung</h2></div>
+        <p class="muted" style="font-size:14px;margin-top:-4px">Läuft komplett auf dem Tablet, ohne Internet (Modell einmalig ca. 45 MB). Mikro-Knopf auf der Startseite und bei Einkauf. Beispiele: „Kartoffeln und Milch auf die Einkaufsliste“, „Zahnpasta auf die Drogerieliste“, „Licht aus“, „Sofa an“, „nächstes Lied“, „lauter“, „Timer fünf Minuten“, „Szene Kino“, „alles aus“.</p>
+        <div class="row" style="margin-top:6px"><div class="grow">Immer zuhören<div class="muted" style="font-size:14px">Befehl mit „Computer …“ beginnen, z. B. „Computer, Licht an“. Braucht etwas Rechenleistung.</div></div><button class="toggle ${S.st.voiceAlways ? 'on' : ''}" data-valw></button></div>
+        <div class="row" style="margin-top:10px"><div class="grow muted" style="font-size:14px" data-vst>…</div><button class="btn small" data-vtest>${ICON('mic', 20)} Ausprobieren</button></div></div>
       <div class="card"><div class="row"><h2 class="grow">Tageszitat</h2><button class="toggle ${S.st.quoteOn === false ? '' : 'on'}" data-qon></button></div>
         <p class="muted" style="font-size:14px;margin-top:-4px">Eins pro Zeile, Autor mit Gedankenstrich: <i>Zitat — Name</i>. Jeden Tag ein anderes, auf Startseite und Ruhebildschirm.</p>
         <textarea class="fld qarea" data-qlist rows="7" placeholder="Zitat — Autor">${esc(quoteList().join('\n'))}</textarea>
@@ -2413,6 +2465,9 @@ RENDER.mehr = (p) => {
   $('[data-qon]', p)?.addEventListener('click', () => { save('quoteOn', S.st.quoteOn === false); render(true); });
   $('[data-qlist]', p)?.addEventListener('change', (e) => { save('quotes', e.target.value.split('\n').map((x) => x.trim()).filter(Boolean)); toast(`${quoteList().length} Zitate gespeichert`); render(true); });
   bindUpd(p);
+  $('[data-valw]', p)?.addEventListener('click', () => { save('voiceAlways', !S.st.voiceAlways); voiceAlwaysApply(); render(true); });
+  $('[data-vtest]', p)?.addEventListener('click', () => voiceListen());
+  call('voice:state').then((v) => { const e = $('[data-vst]', p); if (e) e.textContent = v.status === 'ready' ? 'Sprachmodell geladen ✓' : v.status === 'downloading' ? `Sprachmodell lädt … ${v.progress || 0} %` : v.status === 'error' ? 'Fehler: ' + v.error : 'Sprachmodell wird beim ersten Sprechen geladen'; }).catch(() => {});
   $('[data-qnext]', p)?.addEventListener('click', () => { save('quoteShift', (S.st.quoteShift || 0) + 1); render(true); });
   $('[data-sa]', p).addEventListener('click', () => {
     if ((S.st.scenes || []).length >= 8) return toast('Maximal 8 Szenen');
@@ -2816,7 +2871,7 @@ function updateFullBtn() {
   call('upd:state').then(onUpd).catch(() => {});
   bridge.on('upd:state', onUpd);
   bridge.on('shop:changed', (d) => {
-    S.st.shopping = d.shopping; S.st.shoppingFreq = d.shoppingFreq;
+    S.st.shopping = d.shopping; S.st.shoppingFreq = d.shoppingFreq; if (d.shoppingLists) S.st.shoppingLists = d.shoppingLists;
     if (S.tab !== 'einkauf') return;
     const inp = $('[data-in]'), typing = inp && document.activeElement === inp ? inp.value : null;
     render(true);

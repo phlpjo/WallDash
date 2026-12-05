@@ -42,3 +42,32 @@ jobs:
             dist/*.exe
             dist/*.zip
           generate_release_notes: true
+
+  # Sprachmodell (Vosk, Deutsch) einmalig als eigenes Release bereitstellen – die App lädt es von hier
+  voice-model:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Schon vorhanden?
+        id: m
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view voice-model-de -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "neu=false" >> $GITHUB_OUTPUT; else echo "neu=true" >> $GITHUB_OUTPUT; fi
+      - name: Modell laden und umpacken
+        if: steps.m.outputs.neu == 'true'
+        run: |
+          curl -fL -o de.zip https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip || curl -fL -o de.zip https://github.com/SEPIA-Framework/sepia-stt-server/releases/download/v0.9.5/vosk-model-small-de-0.15.zip
+          unzip -q de.zip
+          tar -C vosk-model-small-de-0.15 -czf vosk-model-small-de.tar.gz .
+          ls -la vosk-model-small-de.tar.gz
+      - name: Release
+        if: steps.m.outputs.neu == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: voice-model-de
+          name: Sprachmodell Deutsch (Vosk small de 0.15)
+          body: Offline-Spracherkennung für WandDash. Modell vosk-model-small-de-0.15 von Alpha Cephei, Lizenz Apache 2.0. Wird von der App automatisch geladen.
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          files: vosk-model-small-de.tar.gz
