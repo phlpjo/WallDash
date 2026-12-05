@@ -245,6 +245,9 @@ async function setWled(ips, patch) {
 }
 const onlineIps = () => S.wled.filter((w) => w.online).map((w) => w.ip);
 const allIps = () => S.wled.map((w) => w.ip);
+// „Alle“ dimmen/einstellen: nur Leisten, die schon an sind – aus bleibt aus (außer Ein/Aus-Knopf)
+const onlyOn = (ips) => { const on = ips.filter((ip) => S.wled.find((w) => w.ip === ip)?.on); return on.length ? on : ips; };
+const ctlIps = () => (S.wled.length > 1 && S.wled.every((w) => S.wledSel.has(w.ip)) ? onlyOn(selIps()) : selIps());
 const selIps = () => S.wled.filter((w) => S.wledSel.has(w.ip) && !wledLocked(w.ip)).map((w) => w.ip);
 
 // ---------- Sonos ----------
@@ -309,6 +312,7 @@ function webSkip(wv, dir) {
   })()`).then((ok) => { if (!ok) toast('Kein weiterer Titel'); }).catch(() => {});
 }
 async function sonos(ch, ...a) {
+  if (ch === 'sonos:transport') { if (a[1] === 'pause') S.userPause = Date.now(); else if (a[1] === 'play') S.userPause = 0; }
   if (ch === 'sonos:transport' && lpTransport(a[1])) { setTimeout(pollSonos, 600); return; }
   if (ch === 'sonos:transport' && S.link?.live && S.link.wv && ['next', 'prev'].includes(a[1])) { webSkip(S.link.wv, a[1]); setTimeout(pollSonos, 1500); return; }
   try { await call(ch, ...a); setTimeout(pollSonos, 400); }
@@ -1176,7 +1180,7 @@ RENDER.home = (p) => {
     lightTile(b, () => [w.ip], () => { S.wledSel = new Set([w.ip]); go('licht'); }, async () => { await setWled([w.ip], { on: !w.on, transition: 8 }); render(true); });
   });
   const la = $('[data-lall]', p);
-  la && lightTile(la, allIps, () => { S.wledSel = new Set(allIps()); go('licht'); }, async () => { await setWled(allIps(), { on: !anyOn, transition: 8 }); render(true); });
+  la && lightTile(la, () => onlyOn(allIps()), () => { S.wledSel = new Set(allIps()); go('licht'); }, async () => { await setWled(allIps(), { on: !anyOn, transition: 8 }); render(true); });
   $('[data-gomusik]', p)?.addEventListener('click', () => go('musik'));
   // Musik
   $('[data-cycle]', p)?.addEventListener('click', () => { const i = S.rooms.findIndex((r) => r.uuid === S.room); S.room = S.rooms[(i + 1) % S.rooms.length].uuid; render(true); });
@@ -1189,7 +1193,8 @@ RENDER.home = (p) => {
 };
 // Licht-Kachel: tippen = an/aus, halten = Einstellungen, seitlich wischen = Helligkeit
 function lightTile(el, getIps, onHold, onTap) {
-  let sx = 0, sy = 0, mode = null, b0 = 0, ht = null, w0 = 1, last = -1;
+  let sx = 0, sy = 0, mode = null, b0 = 0, ht = null, w0 = 1, last = -1, grp = null;
+  const getIps0 = getIps; getIps = () => grp || getIps0();
   el.style.touchAction = 'pan-y';
   const send = throttle((bri) => setWled(getIps(), bri > 2 ? { on: true, bri, transition: 2 } : { on: false, transition: 2 }), 120);
   const show = (bri) => {
@@ -1208,6 +1213,7 @@ function lightTile(el, getIps, onHold, onTap) {
   };
   el.addEventListener('pointerdown', (e) => {
     if (getIps().every(wledLocked)) { mode = null; toast('Gesperrt – auf der Lichtseite entsperren'); return; }
+    grp = null; grp = getIps();
     sx = e.clientX; sy = e.clientY; mode = 'press'; w0 = el.getBoundingClientRect().width;
     const ws = S.wled.filter((x) => getIps().includes(x.ip));
     b0 = Math.max(0, ...ws.map((x) => (x.on ? x.bri : 0)));
@@ -1234,7 +1240,7 @@ function lightTile(el, getIps, onHold, onTap) {
       if (last >= 0) setWled(getIps(), last > 2 ? { on: true, bri: last, transition: 2 } : { on: false, transition: 2 });
       render(true); setTimeout(pollWled, 800);
     }
-    mode = null; last = -1;
+    mode = null; last = -1; grp = null;
   };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', () => { clearTimeout(ht); mode = null; S.dragging = false; el.classList.remove('dragging'); });
@@ -1317,7 +1323,7 @@ const SWATCH = [
 RENDER.licht = (p) => {
   if (!S.wled.length) { p.innerHTML = '<h1>Licht</h1><div class="card muted">Noch keine WLED-Leisten gefunden. Sie werden automatisch im WLAN gesucht – oder unter „Mehr“ per IP eintragen.</div>'; return; }
   const ips = selIps();
-  const ref = S.wled.find((w) => w.ip === ips[0]) || S.wled[0];
+  const ref = S.wled.find((w) => w.ip === ctlIps()[0]) || S.wled.find((w) => w.ip === ips[0]) || S.wled[0];
   const allSel = S.wled.every((w) => S.wledSel.has(w.ip));
   const anyOn = ips.some((ip) => S.wled.find((w) => w.ip === ip)?.on);
   const [r, g, b, wh = 0] = ref.col || [0, 0, 0, 0];
@@ -1375,11 +1381,11 @@ RENDER.licht = (p) => {
   $('[data-tf]', p).addEventListener('click', () => { save('timerFlash', S.st.timerFlash === false); render(true); });
   $$('[data-sw]', p).forEach((b) => b.addEventListener('click', async () => {
     const [, col, cct] = SWATCH[+b.dataset.sw];
-    await setWled(selIps(), { on: true, col, cct, fx: 0, transition: 12 }); render(true);
+    await setWled(ctlIps(), { on: true, col, cct, fx: 0, transition: 12 }); render(true);
   }));
-  $$('[data-fx]', p).forEach((b) => b.addEventListener('click', async () => { await setWled(selIps(), { on: true, fx: +b.dataset.fx }); render(true); }));
+  $$('[data-fx]', p).forEach((b) => b.addEventListener('click', async () => { await setWled(ctlIps(), { on: true, fx: +b.dataset.fx }); render(true); }));
 
-  const send = throttle((patch) => setWled(selIps(), patch), 150);
+  const send = throttle((patch) => setWled(ctlIps(), patch), 150);
   $$('input[data-k]', p).forEach((inp) => {
     inp.addEventListener('input', () => {
       const v = +inp.value, k = inp.dataset.k, val = inp.nextElementSibling;
@@ -2496,7 +2502,11 @@ function playingNow() {
   let u = isPlaying(S.room) ? S.room : S.rooms.find((r) => isPlaying(r.uuid))?.uuid;
   // Titelwechsel: Sonos ist kurz „TRANSITIONING“/pausiert → nicht gleich zurück zum normalen Schoner
   if (u) S.lastPl = { u, at: Date.now() };
-  else if (S.lastPl && Date.now() - S.lastPl.at < 12000 && S.status[S.lastPl.u]?.state !== 'STOPPED') u = S.lastPl.u;
+  else if (S.lastPl && Date.now() - S.lastPl.at < 12000 && Date.now() - (S.userPause || 0) > 15000) {
+    // nur echte Übergänge überbrücken – Pause zeigt keinen Titel mehr
+    const st = S.status[S.lastPl.u]?.state;
+    if (st === 'TRANSITIONING' || (st === 'PAUSED_PLAYBACK' && Date.now() - S.lastPl.at < 4000)) u = S.lastPl.u;
+  }
   if (!u) return null;
   const st = S.status[u] || {};
   return { ...st, room: roomName(u), artData: st.art ? S.art.get(st.art) : '' };
